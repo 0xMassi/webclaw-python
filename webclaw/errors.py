@@ -46,10 +46,24 @@ class ScopeError(AuthenticationError):
         WebclawError.__init__(self, message, status_code=403, request_id=request_id)
 
 
-class RateLimitError(WebclawError):
-    """Raised on 429 responses -- too many requests."""
+class CreditLimitError(WebclawError):
+    """Raised on 402 responses -- the account is out of credits."""
 
-    def __init__(self, message: str = "Rate limit exceeded", request_id: str | None = None) -> None:
+    def __init__(self, message: str = "Credit limit reached", request_id: str | None = None) -> None:
+        super().__init__(message, status_code=402, request_id=request_id)
+
+
+class RateLimitError(WebclawError):
+    """Raised on 429 responses -- too many requests.
+
+    ``retry_after`` is the ``Retry-After`` header in seconds, or ``None`` when
+    the server sent none or a non-numeric value.
+    """
+
+    def __init__(
+        self, message: str = "Rate limit exceeded", request_id: str | None = None, retry_after: float | None = None,
+    ) -> None:
+        self.retry_after = retry_after
         super().__init__(message, status_code=429, request_id=request_id)
 
 

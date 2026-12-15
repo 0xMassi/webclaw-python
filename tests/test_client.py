@@ -447,8 +447,32 @@ def test_rate_limit_error(client: Webclaw):
     respx.post(f"{BASE}/v1/scrape").mock(
         return_value=httpx.Response(429, json={"error": "Too many requests"})
     )
-    with pytest.raises(RateLimitError, match="Too many requests"):
+    with pytest.raises(RateLimitError, match="Too many requests") as exc_info:
         client.scrape("https://example.com")
+    assert exc_info.value.retry_after is None
+
+
+@respx.mock
+def test_rate_limit_error_carries_retry_after(client: Webclaw):
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(429, json={"error": "slow"}, headers={"retry-after": "7"})
+    )
+    with pytest.raises(RateLimitError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.retry_after == 7.0
+
+
+@respx.mock
+def test_credit_limit_error_402(client: Webclaw):
+    from webclaw import CreditLimitError
+
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(402, json={"error": "Out of credits"})
+    )
+    with pytest.raises(CreditLimitError, match="Out of credits") as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.status_code == 402
+    assert isinstance(exc_info.value, WebclawError)
 
 
 @respx.mock

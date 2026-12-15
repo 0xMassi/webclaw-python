@@ -10,7 +10,9 @@ from urllib.parse import quote
 import httpx
 
 from . import _endpoints as ep
-from .errors import AuthenticationError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError
+from .errors import (
+    AuthenticationError, CreditLimitError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError,
+)
 from .types import (
     BatchResponse, BrandResponse, CrawlStatus, EndpointsResponse,
     ExtractResponse, MapResponse,
@@ -515,12 +517,18 @@ def _raise_for_status(response: httpx.Response) -> None:
 
     if response.status_code == 401:
         raise AuthenticationError(str(detail), request_id=request_id)
+    if response.status_code == 402:
+        raise CreditLimitError(str(detail), request_id=request_id)
     if response.status_code == 403:
         raise ScopeError(str(detail), request_id=request_id)
     if response.status_code == 404:
         raise NotFoundError(str(detail), request_id=request_id)
     if response.status_code == 429:
-        raise RateLimitError(str(detail), request_id=request_id)
+        try:
+            retry_after: float | None = float(response.headers["retry-after"])
+        except (KeyError, ValueError):
+            retry_after = None
+        raise RateLimitError(str(detail), request_id=request_id, retry_after=retry_after)
     raise WebclawError(str(detail), status_code=response.status_code, request_id=request_id)
 
 

@@ -4,6 +4,7 @@
 
 - `search()` no longer sends the deprecated `topic` field. The API rejects unknown fields with a 400, so a call that passed `topic` failed. The parameter is still accepted and emits a `DeprecationWarning`.
 - A crawl wait that ends `failed` or `interrupted` still raises `WebclawError`, but the error now carries the final `CrawlStatus` on `crawl_status`, so the pages already crawled are no longer discarded. `crawl_status` is `None` on every other error.
+- New `CreditLimitError` (a `WebclawError`) for HTTP 402, matching the JS SDK. `RateLimitError` now has `retry_after` (seconds from the `Retry-After` header, or `None`).
 
 ## 0.8.0 - 2026-11-23
 
