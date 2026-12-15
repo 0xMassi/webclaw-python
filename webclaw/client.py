@@ -564,11 +564,11 @@ def _poll_outcome(result: Any, status: str, parser, label: str) -> Any:
         return parser(result)
     if status in ep.FAILURE_STATES:
         error = result.get("error", f"{label} failed") if isinstance(result, dict) else f"{label} failed"
-        raise WebclawError(error or f"{label} failed", status_code=None)
+        exc = WebclawError(error or f"{label} failed", status_code=None)
+        if isinstance(result, CrawlStatus):
+            exc.crawl_status = result
+        raise exc
     if status not in ep.IN_PROGRESS_STATES:
-        # Unknown status: treat as terminal so we fail fast instead of
-        # looping until the wall-clock timeout on a status the server
-        # added that this SDK version does not understand.
         raise WebclawError(f"{label} returned unknown status {status!r}", status_code=None)
     return _KEEP_POLLING
 

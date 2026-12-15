@@ -389,6 +389,21 @@ async def test_research_failed_fails_fast(client: AsyncWebclaw):
 
 
 @respx.mock
+async def test_failed_crawl_keeps_pages_on_the_error(client: AsyncWebclaw):
+    respx.get(f"{BASE}/v1/crawl/part").mock(
+        return_value=httpx.Response(200, json={
+            "id": "part", "status": "interrupted",
+            "pages": [{"url": "https://a.com", "markdown": "# A"}],
+            "total": 3, "completed": 1, "errors": 0,
+        })
+    )
+    with pytest.raises(WebclawError) as info:
+        await client.wait_for_crawl("part", interval=0.01, timeout=5.0)
+    assert info.value.crawl_status.status == "interrupted"
+    assert info.value.crawl_status.pages[0].url == "https://a.com"
+
+
+@respx.mock
 async def test_unknown_status_fails_fast(client: AsyncWebclaw):
     respx.get(f"{BASE}/v1/crawl/aw").mock(
         return_value=httpx.Response(200, json={

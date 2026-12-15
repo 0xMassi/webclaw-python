@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .types import CrawlStatus
+
 
 class WebclawError(Exception):
     """Base exception for all Webclaw API errors.
 
     ``request_id`` is the server request id from the ``x-request-id`` header or
     the error body's ``request_id``, or ``None`` when the API returned neither.
+
+    ``crawl_status`` is the final :class:`CrawlStatus` when a crawl wait ends
+    in a failed or interrupted state, so the pages already crawled are not
+    lost; it is ``None`` on every other error.
     """
+
+    crawl_status: CrawlStatus | None = None
 
     def __init__(self, message: str, status_code: int | None = None, request_id: str | None = None) -> None:
         self.status_code = status_code

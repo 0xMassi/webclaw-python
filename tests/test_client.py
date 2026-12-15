@@ -587,6 +587,32 @@ def test_wait_for_crawl_interrupted_fails_fast(client: Webclaw):
 
 
 @respx.mock
+def test_failed_crawl_keeps_pages_on_the_error(client: Webclaw):
+    respx.get(f"{BASE}/v1/crawl/part").mock(
+        return_value=httpx.Response(200, json={
+            "id": "part", "status": "failed",
+            "pages": [{"url": "https://a.com", "markdown": "# A"}],
+            "total": 3, "completed": 1, "errors": 2,
+        })
+    )
+    with pytest.raises(WebclawError) as info:
+        client.wait_for_crawl("part", interval=0.01, timeout=5.0)
+    assert info.value.crawl_status.status == "failed"
+    assert info.value.crawl_status.pages[0].markdown == "# A"
+
+
+@respx.mock
+def test_failed_research_has_no_crawl_status(client: Webclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={"id": "r-2"}))
+    respx.get(f"{BASE}/v1/research/r-2").mock(
+        return_value=httpx.Response(200, json={"id": "r-2", "status": "failed", "error": "llm down"})
+    )
+    with pytest.raises(WebclawError) as info:
+        client.research("q")
+    assert info.value.crawl_status is None
+
+
+@respx.mock
 def test_unknown_status_fails_fast(client: Webclaw):
     """An unrecognised status must not spin until wall-clock timeout."""
     respx.get(f"{BASE}/v1/crawl/weird").mock(

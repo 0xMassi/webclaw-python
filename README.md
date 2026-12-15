@@ -309,6 +309,19 @@ for page in status.pages:
     print(page.url, len(page.markdown or ""))
 ```
 
+If the crawl ends `failed` or `interrupted`, `wait()` raises `WebclawError`
+with the final `CrawlStatus` on `e.crawl_status`, so the pages crawled before
+the failure are not lost:
+
+```python
+try:
+    status = job.wait()
+except WebclawError as e:
+    if e.crawl_status is None:
+        raise
+    status = e.crawl_status
+```
+
 Check status without waiting:
 
 ```python
