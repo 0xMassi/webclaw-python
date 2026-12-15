@@ -6,6 +6,7 @@
 - A crawl wait that ends `failed` or `interrupted` still raises `WebclawError`, but the error now carries the final `CrawlStatus` on `crawl_status`, so the pages already crawled are no longer discarded. `crawl_status` is `None` on every other error.
 - New `CreditLimitError` (a `WebclawError`) for HTTP 402, matching the JS SDK. `RateLimitError` now has `retry_after` (seconds from the `Retry-After` header, or `None`).
 - `Webclaw` / `AsyncWebclaw` raise `ValueError` when `api_key` is empty or `None`; before, the client sent `Authorization: Bearer None`. A plain `http://` `base_url` to a non-loopback host now emits a warning, because the key would travel unencrypted.
+- Any non-2xx response is now an error: a 3xx used to be decoded as if it were a result. A research start without an `id`, a batch result without a `url`, or a non-object body now raise `WebclawError("Malformed ... response")` instead of a bare `KeyError`/`TypeError`. The sdist now contains only the package, README and LICENSE.
 
 ## 0.8.0 - 2026-11-23
 

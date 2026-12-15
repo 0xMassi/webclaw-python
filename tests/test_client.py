@@ -501,6 +501,39 @@ def test_credit_limit_error_402(client: Webclaw):
 
 
 @respx.mock
+def test_redirect_is_an_error_not_a_result(client: Webclaw):
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(302, headers={"location": "https://elsewhere.example/"})
+    )
+    with pytest.raises(WebclawError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.status_code == 302
+
+
+@respx.mock
+def test_research_start_without_id_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(WebclawError, match="Malformed research"):
+        client.research("q")
+
+
+@respx.mock
+def test_non_object_body_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/crawl").mock(return_value=httpx.Response(200, json=5))
+    with pytest.raises(WebclawError, match="Malformed crawl job"):
+        client.crawl("https://example.com")
+
+
+@respx.mock
+def test_batch_result_without_url_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/batch").mock(
+        return_value=httpx.Response(200, json={"results": [{"markdown": "# A"}]})
+    )
+    with pytest.raises(WebclawError, match="Malformed batch result"):
+        client.batch(["https://a.com"])
+
+
+@respx.mock
 def test_generic_server_error(client: Webclaw):
     respx.post(f"{BASE}/v1/scrape").mock(
         return_value=httpx.Response(500, json={"error": "Internal server error"})

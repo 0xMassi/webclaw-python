@@ -273,7 +273,7 @@ class Webclaw:
                 stacklevel=2,
             )
         body = ep.build_research_body(query, deep=deep, max_sources=max_sources, max_iterations=max_iterations, topic=topic)
-        job_id = self._request("POST", "/v1/research", json=body)["id"]
+        job_id = ep._require(self._request("POST", "/v1/research", json=body), "id", context="research start")
         return _poll_until_done(
             fetcher=lambda: self._request("GET", f"/v1/research/{ep.path_segment(job_id)}"),
             parser=ep.parse_research,
@@ -516,7 +516,7 @@ def _decode_json_body(response: httpx.Response) -> Any:
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    if response.status_code < 400:
+    if response.is_success:
         return
     try:
         parsed = response.json()

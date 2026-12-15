@@ -261,7 +261,7 @@ class AsyncWebclaw:
                 stacklevel=2,
             )
         body = ep.build_research_body(query, deep=deep, max_sources=max_sources, max_iterations=max_iterations, topic=topic)
-        job_id = (await self._request("POST", "/v1/research", json=body))["id"]
+        job_id = ep._require(await self._request("POST", "/v1/research", json=body), "id", context="research start")
         return await _async_poll_until_done(
             fetcher=lambda: self._request("GET", f"/v1/research/{ep.path_segment(job_id)}"),
             parser=ep.parse_research,

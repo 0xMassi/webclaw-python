@@ -404,6 +404,13 @@ async def test_failed_crawl_keeps_pages_on_the_error(client: AsyncWebclaw):
 
 
 @respx.mock
+async def test_research_start_without_id_is_a_clear_error(client: AsyncWebclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(WebclawError, match="Malformed research"):
+        await client.research("q")
+
+
+@respx.mock
 async def test_unknown_status_fails_fast(client: AsyncWebclaw):
     respx.get(f"{BASE}/v1/crawl/aw").mock(
         return_value=httpx.Response(200, json={
