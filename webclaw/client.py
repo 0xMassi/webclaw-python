@@ -183,12 +183,12 @@ class Webclaw:
         ``published_before`` bound guide provider discovery; they do not
         verify result publication dates.
 
-        ``topic`` is deprecated and ignored by the hosted API. It remains in
-        the wire payload for compatibility with older self-hosted servers.
+        ``topic`` is deprecated: it is accepted with a ``DeprecationWarning``
+        but not sent, because the API rejects unknown fields.
         """
         if topic is not None:
             warnings.warn(
-                "The 'topic' search parameter is deprecated and ignored by the hosted API; "
+                "The 'topic' search parameter is deprecated and is no longer sent to the API; "
                 "use query and the search filters instead.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -196,7 +196,6 @@ class Webclaw:
         body = ep.build_search_body(
             query,
             num_results=num_results,
-            topic=topic,
             scrape=scrape,
             formats=formats,
             country=country,

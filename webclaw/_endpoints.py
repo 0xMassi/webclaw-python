@@ -197,7 +197,6 @@ def build_search_body(
     query: str,
     *,
     num_results: int | None = None,
-    topic: str | None = None,
     scrape: bool | None = None,
     formats: Sequence[str] | None = None,
     country: str | None = None,
@@ -217,8 +216,6 @@ def build_search_body(
     body: dict[str, Any] = {"query": query}
     if num_results is not None:
         body["num_results"] = num_results
-    if topic is not None:
-        body["topic"] = topic
     if scrape is not None:
         body["scrape"] = scrape
     if formats is not None:

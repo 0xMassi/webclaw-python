@@ -188,7 +188,7 @@ class AsyncWebclaw:
         """
         if topic is not None:
             warnings.warn(
-                "The 'topic' search parameter is deprecated and ignored by the hosted API; "
+                "The 'topic' search parameter is deprecated and is no longer sent to the API; "
                 "use query and the search filters instead.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -196,7 +196,6 @@ class AsyncWebclaw:
         body = ep.build_search_body(
             query,
             num_results=num_results,
-            topic=topic,
             scrape=scrape,
             formats=formats,
             country=country,

@@ -462,7 +462,7 @@ async def test_search(client: AsyncWebclaw):
 
 
 @respx.mock
-async def test_search_deprecated_topic_is_warned_and_forwarded(client: AsyncWebclaw):
+async def test_search_deprecated_topic_is_warned_and_not_sent(client: AsyncWebclaw):
     route = respx.post(f"{BASE}/v1/search").mock(
         return_value=httpx.Response(200, json={"results": []})
     )
@@ -470,7 +470,7 @@ async def test_search_deprecated_topic_is_warned_and_forwarded(client: AsyncWebc
         await client.search("q", topic="news")
     import json
     payload = json.loads(route.calls.last.request.read())
-    assert payload["topic"] == "news"
+    assert payload == {"query": "q"}
 
 
 @respx.mock

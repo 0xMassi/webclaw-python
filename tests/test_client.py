@@ -727,7 +727,7 @@ def test_search_published_bounds(client: Webclaw):
 
 
 @respx.mock
-def test_search_deprecated_topic_is_warned_and_forwarded(client: Webclaw):
+def test_search_deprecated_topic_is_warned_and_not_sent(client: Webclaw):
     route = respx.post(f"{BASE}/v1/search").mock(
         return_value=httpx.Response(200, json={"results": []})
     )
@@ -735,7 +735,7 @@ def test_search_deprecated_topic_is_warned_and_forwarded(client: Webclaw):
         client.search("q", topic="news")
     import json
     payload = json.loads(route.calls.last.request.read())
-    assert payload["topic"] == "news"
+    assert payload == {"query": "q"}
 
 
 @respx.mock
