@@ -16,6 +16,7 @@ from .client import (
     _MAX_TRANSIENT_POLL_FAILURES,
     _POLL_BACKOFF_FACTOR,
     _POLL_MAX_INTERVAL,
+    _check_config,
     _classify_status,
     _decode_json_body,
     _is_transient_poll_error,
@@ -43,6 +44,7 @@ class AsyncWebclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
+        _check_config(api_key, base_url)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = httpx.AsyncClient(

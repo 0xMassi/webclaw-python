@@ -5,6 +5,7 @@ import pytest
 import respx
 
 from webclaw import (
+    AsyncWebclaw,
     AuthenticationError,
     NotFoundError,
     RateLimitError,
@@ -29,6 +30,30 @@ def client():
     c = Webclaw("test-key", base_url=BASE)
     yield c
     c.close()
+
+
+@pytest.mark.parametrize("cls", [Webclaw, AsyncWebclaw])
+@pytest.mark.parametrize("key", ["", None])
+def test_missing_api_key_is_refused(cls, key):
+    with pytest.raises(ValueError, match="api_key"):
+        cls(key)
+
+
+@pytest.mark.parametrize("cls", [Webclaw, AsyncWebclaw])
+def test_plain_http_base_url_warns(cls):
+    with pytest.warns(UserWarning, match="plain http"):
+        cls("test-key", base_url="http://api.example.com")
+
+
+@pytest.mark.parametrize(
+    "url", [BASE, "http://localhost:3000", "http://127.0.0.1", "http://[::1]:8080/"]
+)
+def test_https_and_loopback_base_url_do_not_warn(url):
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        Webclaw("test-key", base_url=url).close()
 
 
 # -- scrape -------------------------------------------------------------------

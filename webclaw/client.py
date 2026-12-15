@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import warnings
 from typing import Any, Sequence
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -33,6 +33,7 @@ class Webclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
+        _check_config(api_key, base_url)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = httpx.Client(
@@ -479,6 +480,20 @@ class CrawlJobHandle:
 
 
 # -- helpers ------------------------------------------------------------------
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _check_config(api_key: str, base_url: str) -> None:
+    if not api_key:
+        raise ValueError("api_key is required")
+    parts = urlsplit(base_url)
+    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+        warnings.warn(
+            f"base_url {base_url} uses plain http; your API key will be sent unencrypted. Use https.",
+            stacklevel=3,
+        )
+
 
 def _decode_json_body(response: httpx.Response) -> Any:
     """Decode a successful response body as JSON, tolerating empty bodies.
