@@ -4,6 +4,7 @@ from .async_client import AsyncCrawlJobHandle, AsyncWebclaw
 from .client import CrawlJobHandle, Webclaw
 from .errors import (
     AuthenticationError,
+    CreditLimitError,
     NotFoundError,
     RateLimitError,
     ScopeError,
@@ -84,6 +85,7 @@ __all__ = [
     "WebclawError",
     "AuthenticationError",
     "ScopeError",
+    "CreditLimitError",
     "RateLimitError",
     "NotFoundError",
     "TimeoutError",

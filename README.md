@@ -139,8 +139,8 @@ Use `published_after` / `published_before` (`YYYY-MM-DD`) instead of
 `freshness` when you need explicit provider discovery hints;
 `published_before` is exclusive. These hints do not verify a result's actual
 publication date, so inspect the source timestamp when correctness matters.
-`topic` remains accepted for compatibility but is deprecated and ignored by
-the hosted API.
+`topic` is deprecated: the SDK still accepts it but drops it from the request
+and emits a `DeprecationWarning`, because the API rejects unknown fields.
 
 ### Map
 
@@ -309,6 +309,19 @@ for page in status.pages:
     print(page.url, len(page.markdown or ""))
 ```
 
+If the crawl ends `failed` or `interrupted`, `wait()` raises `WebclawError`
+with the final `CrawlStatus` on `e.crawl_status`, so the pages crawled before
+the failure are not lost:
+
+```python
+try:
+    status = job.wait()
+except WebclawError as e:
+    if e.crawl_status is None:
+        raise
+    status = e.crawl_status
+```
+
 Check status without waiting:
 
 ```python
@@ -469,6 +482,7 @@ from webclaw import (
     WebclawError,
     AuthenticationError,
     ScopeError,
+    CreditLimitError,
     NotFoundError,
     RateLimitError,
     TimeoutError,
@@ -480,8 +494,10 @@ except ScopeError:
     print("API key is missing the required plan or scope")
 except AuthenticationError:
     print("Invalid or missing API key")
-except RateLimitError:
-    print("Too many requests, slow down")
+except CreditLimitError:
+    print("Out of credits")
+except RateLimitError as e:
+    print(f"Too many requests, retry after {e.retry_after}s")
 except NotFoundError:
     print("Resource not found")
 except TimeoutError as e:
@@ -500,9 +516,10 @@ except WebclawError as e:
 | Exception | HTTP Status | When |
 |-----------|-------------|------|
 | `AuthenticationError` | 401 | Invalid or missing API key |
+| `CreditLimitError` | 402 | The account is out of credits |
 | `ScopeError` | 403 | Authenticated but missing the required plan or scope |
 | `NotFoundError` | 404 | Resource does not exist |
-| `RateLimitError` | 429 | Too many requests |
+| `RateLimitError` | 429 | Too many requests; `retry_after` holds the `Retry-After` seconds, or `None` |
 | `TimeoutError` | -- | Crawl/research polling exceeded timeout |
 | `WebclawError` | Any | Base class for all other API errors |
 
@@ -518,6 +535,10 @@ client = Webclaw(
     timeout=60.0,                        # seconds, default 30
 )
 ```
+
+An empty or missing API key raises `ValueError`. A plain `http://` `base_url`
+to a host other than `localhost`, `127.0.0.1` or `::1` emits a warning,
+because the key would be sent unencrypted.
 
 Both `Webclaw` and `AsyncWebclaw` support context managers for automatic cleanup:
 

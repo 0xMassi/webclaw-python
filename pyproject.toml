@@ -33,5 +33,8 @@ Issues = "https://github.com/0xMassi/webclaw-python/issues"
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21", "respx>=0.21"]
 
+[tool.hatch.build.targets.sdist]
+include = ["/webclaw", "/README.md", "/LICENSE"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

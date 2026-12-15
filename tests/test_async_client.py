@@ -389,6 +389,28 @@ async def test_research_failed_fails_fast(client: AsyncWebclaw):
 
 
 @respx.mock
+async def test_failed_crawl_keeps_pages_on_the_error(client: AsyncWebclaw):
+    respx.get(f"{BASE}/v1/crawl/part").mock(
+        return_value=httpx.Response(200, json={
+            "id": "part", "status": "interrupted",
+            "pages": [{"url": "https://a.com", "markdown": "# A"}],
+            "total": 3, "completed": 1, "errors": 0,
+        })
+    )
+    with pytest.raises(WebclawError) as info:
+        await client.wait_for_crawl("part", interval=0.01, timeout=5.0)
+    assert info.value.crawl_status.status == "interrupted"
+    assert info.value.crawl_status.pages[0].url == "https://a.com"
+
+
+@respx.mock
+async def test_research_start_without_id_is_a_clear_error(client: AsyncWebclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(WebclawError, match="Malformed research"):
+        await client.research("q")
+
+
+@respx.mock
 async def test_unknown_status_fails_fast(client: AsyncWebclaw):
     respx.get(f"{BASE}/v1/crawl/aw").mock(
         return_value=httpx.Response(200, json={
@@ -462,7 +484,7 @@ async def test_search(client: AsyncWebclaw):
 
 
 @respx.mock
-async def test_search_deprecated_topic_is_warned_and_forwarded(client: AsyncWebclaw):
+async def test_search_deprecated_topic_is_warned_and_not_sent(client: AsyncWebclaw):
     route = respx.post(f"{BASE}/v1/search").mock(
         return_value=httpx.Response(200, json={"results": []})
     )
@@ -470,7 +492,7 @@ async def test_search_deprecated_topic_is_warned_and_forwarded(client: AsyncWebc
         await client.search("q", topic="news")
     import json
     payload = json.loads(route.calls.last.request.read())
-    assert payload["topic"] == "news"
+    assert payload == {"query": "q"}
 
 
 @respx.mock
