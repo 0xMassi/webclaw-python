@@ -59,7 +59,7 @@ class ScrapeResponse:
     # YouTube-only — set when the URL is a YouTube watch/shorts/youtu.be.
     youtube: YouTubeData | None = None
     # Auto-caption transcript text (newline-joined). Only present when the
-    # yt-dlp short-circuit fired and the video has captions.
+    # video transcript path succeeded and the video has captions.
     transcript: str | None = None
 
 
@@ -125,7 +125,7 @@ class BatchResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
     # Present only when a YouTube URL is batched and the server returns the
-    # yt-dlp short-circuit shape; None for ordinary pages.
+    # video transcript shape; None for ordinary pages.
     youtube: YouTubeData | None = None
     transcript: str | None = None
 
