@@ -80,32 +80,27 @@ result.cache      # CacheInfo | None  (.status: "hit" | "miss" | "bypass")
 result.warning    # str | None
 ```
 
-### Vertical extractors
+### Unified scrape formats (brand, summary, endpoints, diff, extract, multi-URL)
 
-Site-specific extractors return structured JSON (GitHub, Reddit, Amazon, YouTube, PyPI, HuggingFace, Trustpilot, etc.) instead of generic markdown. See the [catalog](https://webclaw.io/docs/api/vertical) for the full list.
+Combine multiple output formats in a single `POST /v1/scrape` call, or pass `urls` for parallel batch scraping:
 
 ```python
-# Discover available extractors
-catalog = client.list_extractors()
-for e in catalog["extractors"]:
-    print(e["name"], "-", e["label"])
-
-# Run a specific extractor
-pr = client.scrape_vertical(
-    "github_pr",
-    "https://github.com/rust-lang/rust/pull/123456",
+# Single fetch returning markdown, brand identity, LLM summary, and JS API endpoints
+enriched = client.scrape(
+    "https://example.com",
+    formats=["markdown", "brand", "summary", "endpoints"],
+    max_sentences=2,
 )
-print(pr["data"])  # {title, state, author, commits, reviews, ...}
+print(enriched.summary, enriched.brand, enriched.endpoints.endpoint_count)
 
-# Amazon product as typed JSON
-product = client.scrape_vertical(
-    "amazon_product",
-    "https://www.amazon.com/dp/B0C6KKQ7ND",
+# Multi-URL parallel scraping via scrape()
+multi = client.scrape(
+    urls=["https://example.com", "https://example.org"],
+    formats=["markdown"],
+    concurrency=5,
 )
-print(product["data"]["price"], product["data"]["rating"])
+print(len(multi.results))
 ```
-
-The `data` field is extractor-specific; call `list_extractors()` to discover what each returns. Both methods have async equivalents on `AsyncWebclaw`.
 
 ### Search
 
