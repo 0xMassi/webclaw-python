@@ -1129,3 +1129,62 @@ def test_watch_detail_and_research_provenance_are_not_discarded(client):
     report = parse_research({"id": "r1", "status": "completed", "sources_count": 1, "findings_count": 1, "total_pages_analyzed": 1, "created_at": "today", "findings": [{"fact": "Example", "evidence": evidence}]})
     assert report.findings[0]["evidence"] == evidence
     assert (report.sources_count, report.findings_count, report.total_pages_analyzed, report.created_at) == (1, 1, 1, "today")
+
+
+def test_unified_scrape_formats_batch_urls_and_retired_verticals():
+    import json
+
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured.append((request.url.path, body))
+        if "urls" in body:
+            return httpx.Response(200, json={"results": [{"url": "https://example.com", "markdown": "hi"}]})
+        return httpx.Response(
+            200,
+            json={
+                "url": "https://example.com",
+                "metadata": {"title": "Example"},
+                "markdown": "# Example",
+                "summary": "Short summary.",
+                "brand": {"name": "Example"},
+                "endpoints": {"endpoint_count": 1, "bundles_scanned": 0, "endpoints": [], "hosts": []},
+            },
+        )
+
+    from webclaw import AsyncWebclaw
+
+    client = Webclaw("wc_test")
+    assert not hasattr(client, "list_extractors")
+    assert not hasattr(client, "scrape_vertical")
+    assert not hasattr(AsyncWebclaw, "list_extractors")
+    assert not hasattr(AsyncWebclaw, "scrape_vertical")
+    client._client = httpx.Client(base_url="https://api.webclaw.io", transport=httpx.MockTransport(handler))
+
+    enriched = client.scrape(
+        "https://example.com",
+        formats=["markdown", "brand", "summary", "endpoints"],
+        max_sentences=2,
+        include_third_party=True,
+    )
+    assert enriched.summary == "Short summary."
+    assert enriched.brand == {"name": "Example"}
+    assert enriched.endpoints is not None and enriched.endpoints.endpoint_count == 1
+    assert captured[0] == (
+        "/v1/scrape",
+        {
+            "url": "https://example.com",
+            "formats": ["markdown", "brand", "summary", "endpoints"],
+            "max_sentences": 2,
+            "include_third_party": True,
+        },
+    )
+
+    multi = client.scrape(urls=["https://example.com"], formats=["markdown"], concurrency=3)
+    assert multi.results is not None and len(multi.results) == 1
+    assert multi.results[0].url == "https://example.com"
+    assert captured[1] == (
+        "/v1/scrape",
+        {"urls": ["https://example.com"], "formats": ["markdown"], "concurrency": 3},
+    )

@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 import warnings
 from typing import Any, Sequence
-from urllib.parse import quote
 
 import httpx
 
@@ -66,8 +65,9 @@ class Webclaw:
 
     def scrape(
         self,
-        url: str,
+        url: str | None = None,
         *,
+        urls: Sequence[str] | None = None,
         formats: Sequence[str] | None = None,
         include_selectors: list[str] | None = None,
         exclude_selectors: list[str] | None = None,
@@ -80,14 +80,25 @@ class Webclaw:
         actions: list[dict[str, Any]] | None = None,
         query: str | None = None,
         attribute_selectors: list[dict[str, str]] | None = None,
+        max_sentences: int | None = None,
+        include_third_party: bool = False,
+        max_bundles: int | None = None,
+        previous: dict[str, Any] | None = None,
+        concurrency: int | None = None,
+        stream: bool = False,
+        expand_replies: bool = False,
+        antibot: bool | None = None,
     ) -> ScrapeResponse:
-        """Scrape a URL and extract content."""
+        """Scrape a URL (or multiple URLs via ``urls``) and extract content."""
         body = ep.build_scrape_body(
-            url, formats=formats, include_selectors=include_selectors,
+            url, urls=urls, formats=formats, include_selectors=include_selectors,
             exclude_selectors=exclude_selectors, only_main_content=only_main_content,
             no_cache=no_cache, extract=extract, max_cache_age=max_cache_age,
             mobile=mobile, screenshot=screenshot, actions=actions,
             query=query, attribute_selectors=attribute_selectors,
+            max_sentences=max_sentences, include_third_party=include_third_party,
+            max_bundles=max_bundles, previous=previous, concurrency=concurrency,
+            stream=stream, expand_replies=expand_replies, antibot=antibot,
         )
         return ep.parse_scrape(self._request("POST", "/v1/scrape", json=body))
 
@@ -214,38 +225,6 @@ class Webclaw:
             max_cache_age=max_cache_age,
         )
         return self._request("POST", "/v1/search", json=body)
-
-    def list_extractors(self) -> dict:
-        """List all vertical extractors available on the server.
-
-        Returns the catalog as ``{"extractors": [{name, label, description, url_patterns}, ...]}``.
-        Use the ``name`` values with :meth:`scrape_vertical` to run a specific parser.
-        """
-        return self._request("GET", "/v1/extractors")
-
-    def scrape_vertical(self, name: str, url: str) -> dict:
-        """Run a vertical extractor by name and return typed JSON.
-
-        Verticals return site-specific structured fields (title, price,
-        rating, author, etc.) rather than generic markdown. Call
-        :meth:`list_extractors` to see the full catalog of 28 extractors.
-
-        :param name: Vertical extractor name, e.g. ``"reddit"``,
-            ``"github_repo"``, ``"trustpilot_reviews"``, ``"youtube_video"``,
-            ``"shopify_product"``.
-        :param url: URL to extract. Must match the URL patterns the
-            extractor claims; the server returns 400 on mismatch.
-        :returns: ``{"vertical": str, "url": str, "data": dict}``. The
-            ``data`` shape is extractor-specific; the caller should know
-            which vertical they invoked and cast accordingly.
-        """
-        if not name:
-            raise ValueError("name is required")
-        if not url:
-            raise ValueError("url is required")
-        # URL-encode the vertical name to be safe against typo'd input,
-        # even though legitimate names are always [a-z_].
-        return self._request("POST", f"/v1/scrape/{quote(name, safe='')}", json={"url": url})
 
     def diff(self, url: str, **kwargs: Any) -> dict:
         """Compare with this caller's cached extraction, or a complete ``previous`` extraction."""

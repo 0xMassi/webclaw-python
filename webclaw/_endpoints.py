@@ -85,8 +85,9 @@ IN_PROGRESS_STATES = frozenset(
 # ---------------------------------------------------------------------------
 
 def build_scrape_body(
-    url: str,
+    url: str | None = None,
     *,
+    urls: Sequence[str] | None = None,
     formats: Sequence[str] | None = None,
     include_selectors: list[str] | None = None,
     exclude_selectors: list[str] | None = None,
@@ -99,8 +100,22 @@ def build_scrape_body(
     actions: list[dict[str, Any]] | None = None,
     query: str | None = None,
     attribute_selectors: list[dict[str, str]] | None = None,
+    max_sentences: int | None = None,
+    include_third_party: bool = False,
+    max_bundles: int | None = None,
+    previous: dict[str, Any] | None = None,
+    concurrency: int | None = None,
+    stream: bool = False,
+    expand_replies: bool = False,
+    antibot: bool | None = None,
 ) -> dict[str, Any]:
-    body: dict[str, Any] = {"url": url}
+    if not url and not urls:
+        raise ValueError("url or urls is required")
+    body: dict[str, Any] = {}
+    if url is not None:
+        body["url"] = url
+    if urls is not None:
+        body["urls"] = list(urls)
     if formats is not None:
         body["formats"] = list(formats)
     if include_selectors:
@@ -113,13 +128,29 @@ def build_scrape_body(
         body["no_cache"] = True
     if extract is not None:
         body["extract"] = extract
-    for key, value in [("max_cache_age", max_cache_age), ("actions", actions), ("query", query), ("attribute_selectors", attribute_selectors)]:
+    for key, value in [
+        ("max_cache_age", max_cache_age),
+        ("actions", actions),
+        ("query", query),
+        ("attribute_selectors", attribute_selectors),
+        ("max_sentences", max_sentences),
+        ("max_bundles", max_bundles),
+        ("previous", previous),
+        ("concurrency", concurrency),
+        ("antibot", antibot),
+    ]:
         if value is not None:
             body[key] = value
     if mobile:
         body["mobile"] = True
     if screenshot:
         body["screenshot"] = True
+    if include_third_party:
+        body["include_third_party"] = True
+    if stream:
+        body["stream"] = True
+    if expand_replies:
+        body["expand_replies"] = True
     return body
 
 
@@ -429,11 +460,16 @@ def _parse_youtube(raw_yt: Any) -> YouTubeData | None:
 
 
 def parse_scrape(data: dict[str, Any]) -> ScrapeResponse:
+    if "results" in data and "url" not in data:
+        batch = parse_batch(data)
+        return ScrapeResponse(url="", results=batch.results)
     cache = None
     raw_cache = data.get("cache")
     if isinstance(raw_cache, dict):
         cache = CacheInfo(status=raw_cache.get("status", ""), cached_at=raw_cache.get("cached_at"), age_seconds=raw_cache.get("age_seconds"))
     youtube = _parse_youtube(data.get("youtube"))
+    raw_endpoints = data.get("endpoints")
+    endpoints = parse_endpoints(raw_endpoints) if isinstance(raw_endpoints, dict) else None
     return ScrapeResponse(
         url=_require(data, "url", context="scrape"),
         metadata=data.get("metadata", {}),
@@ -463,7 +499,11 @@ def parse_scrape(data: dict[str, Any]) -> ScrapeResponse:
         mobile=data.get("mobile"),
         structured_data=data.get("structured_data"),
         engine=data.get("engine"),
-
+        brand=data.get("brand"),
+        summary=data.get("summary"),
+        endpoints=endpoints,
+        diff=data.get("diff"),
+        reddit=data.get("reddit"),
     )
 
 
