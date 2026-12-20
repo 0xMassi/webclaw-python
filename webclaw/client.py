@@ -10,6 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from . import _endpoints as ep
+from .webhooks import validate_base_url
 from .errors import AuthenticationError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError
 from .types import (
     BatchResponse, BrandResponse, CrawlStatus, EndpointsResponse,
@@ -32,7 +33,7 @@ class Webclaw:
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_base_url(base_url)
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}"},

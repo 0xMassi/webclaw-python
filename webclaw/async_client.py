@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 
 from . import _endpoints as ep
+from .webhooks import validate_base_url
 from .client import (
     _KEEP_POLLING,
     _MAX_TRANSIENT_POLL_FAILURES,
@@ -44,7 +45,7 @@ class AsyncWebclaw:
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_base_url(base_url)
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}"},
