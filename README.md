@@ -532,8 +532,8 @@ client = Webclaw(
 ```
 
 An empty or missing API key raises `ValueError`. A plain `http://` `base_url`
-to a host other than `localhost`, `127.0.0.1` or `::1` emits a warning,
-because the key would be sent unencrypted.
+to a host other than `localhost`, `127.0.0.1` or `::1` raises it too, because
+the key would be sent unencrypted.
 
 Both `Webclaw` and `AsyncWebclaw` support context managers for automatic cleanup:
 

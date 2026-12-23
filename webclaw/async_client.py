@@ -10,12 +10,12 @@ from typing import Any, Sequence
 import httpx
 
 from . import _endpoints as ep
+from .webhooks import validate_base_url
 from .client import (
     _KEEP_POLLING,
     _MAX_TRANSIENT_POLL_FAILURES,
     _POLL_BACKOFF_FACTOR,
     _POLL_MAX_INTERVAL,
-    _check_config,
     _classify_status,
     _decode_json_body,
     _is_transient_poll_error,
@@ -43,9 +43,10 @@ class AsyncWebclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
-        _check_config(api_key, base_url)
+        if not api_key:
+            raise ValueError("api_key is required")
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_base_url(base_url)
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}"},

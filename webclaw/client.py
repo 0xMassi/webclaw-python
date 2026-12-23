@@ -5,11 +5,11 @@ from __future__ import annotations
 import time
 import warnings
 from typing import Any, Sequence
-from urllib.parse import urlsplit
 
 import httpx
 
 from . import _endpoints as ep
+from .webhooks import validate_base_url
 from .errors import (
     AuthenticationError, CreditLimitError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError,
 )
@@ -33,9 +33,10 @@ class Webclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
-        _check_config(api_key, base_url)
+        if not api_key:
+            raise ValueError("api_key is required")
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_base_url(base_url)
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -460,20 +461,6 @@ class CrawlJobHandle:
 
 
 # -- helpers ------------------------------------------------------------------
-
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-
-
-def _check_config(api_key: str, base_url: str) -> None:
-    if not api_key:
-        raise ValueError("api_key is required")
-    parts = urlsplit(base_url)
-    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
-        warnings.warn(
-            f"base_url {base_url} uses plain http; your API key will be sent unencrypted. Use https.",
-            stacklevel=3,
-        )
-
 
 def _decode_json_body(response: httpx.Response) -> Any:
     """Decode a successful response body as JSON, tolerating empty bodies.
