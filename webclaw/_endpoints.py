@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from .errors import WebclawError
 from .types import (
+    ActionResult,
     BatchResponse,
     BatchResult,
     BrandResponse,
@@ -227,7 +228,6 @@ def build_search_body(
     query: str,
     *,
     num_results: int | None = None,
-    topic: str | None = None,
     scrape: bool | None = None,
     formats: Sequence[str] | None = None,
     country: str | None = None,
@@ -247,8 +247,6 @@ def build_search_body(
     body: dict[str, Any] = {"query": query}
     if num_results is not None:
         body["num_results"] = num_results
-    if topic is not None:
-        body["topic"] = topic
     if scrape is not None:
         body["scrape"] = scrape
     if formats is not None:
@@ -430,7 +428,7 @@ def _require(data: dict[str, Any], key: str, *, context: str) -> Any:
     """Pull a required field from a 200 body, raising a clear WebclawError if
     it's missing. A malformed-but-successful response should surface as an
     actionable SDK error, not a bare KeyError from deep in a parser."""
-    if key not in data:
+    if not isinstance(data, dict) or key not in data:
         raise WebclawError(f"Malformed {context} response: missing {key!r}")
     return data[key]
 
@@ -486,7 +484,15 @@ def parse_scrape(data: dict[str, Any]) -> ScrapeResponse:
         attributes=data.get("attributes"),
         query_answer=data.get("query_answer"),
         screenshot=data.get("screenshot"),
-        actions_performed=data.get("actions_performed"),
+        actions_performed=(
+            [
+                ActionResult(action=a.get("action", ""), success=bool(a.get("success")), error=a.get("error"))
+                for a in data["actions_performed"]
+                if isinstance(a, dict)
+            ]
+            if isinstance(data.get("actions_performed"), list)
+            else None
+        ),
         mobile=data.get("mobile"),
         structured_data=data.get("structured_data"),
         engine=data.get("engine"),
@@ -532,7 +538,7 @@ def parse_map(data: dict[str, Any]) -> MapResponse:
 def parse_batch(data: dict[str, Any]) -> BatchResponse:
     results = [
         BatchResult(
-            url=r["url"],
+            url=_require(r, "url", context="batch result"),
             markdown=r.get("markdown"),
             text=r.get("text"),
             llm=r.get("llm"),

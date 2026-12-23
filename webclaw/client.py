@@ -5,11 +5,14 @@ from __future__ import annotations
 import time
 import warnings
 from typing import Any, Sequence
+from urllib.parse import urlsplit
 
 import httpx
 
 from . import _endpoints as ep
-from .errors import AuthenticationError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError
+from .errors import (
+    AuthenticationError, CreditLimitError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError,
+)
 from .types import (
     BatchResponse, BrandResponse, CrawlStatus, EndpointsResponse,
     ExtractResponse, MapResponse,
@@ -30,6 +33,7 @@ class Webclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
+        _check_config(api_key, base_url)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = httpx.Client(
@@ -194,12 +198,12 @@ class Webclaw:
         ``published_before`` bound guide provider discovery; they do not
         verify result publication dates.
 
-        ``topic`` is deprecated and ignored by the hosted API. It remains in
-        the wire payload for compatibility with older self-hosted servers.
+        ``topic`` is deprecated: it is accepted with a ``DeprecationWarning``
+        but not sent, because the API rejects unknown fields.
         """
         if topic is not None:
             warnings.warn(
-                "The 'topic' search parameter is deprecated and ignored by the hosted API; "
+                "The 'topic' search parameter is deprecated and is no longer sent to the API; "
                 "use query and the search filters instead.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -207,7 +211,6 @@ class Webclaw:
         body = ep.build_search_body(
             query,
             num_results=num_results,
-            topic=topic,
             scrape=scrape,
             formats=formats,
             country=country,
@@ -250,7 +253,7 @@ class Webclaw:
                 stacklevel=2,
             )
         body = ep.build_research_body(query, deep=deep, max_sources=max_sources, max_iterations=max_iterations, topic=topic)
-        job_id = self._request("POST", "/v1/research", json=body)["id"]
+        job_id = ep._require(self._request("POST", "/v1/research", json=body), "id", context="research start")
         return _poll_until_done(
             fetcher=lambda: self._request("GET", f"/v1/research/{ep.path_segment(job_id)}"),
             parser=ep.parse_research,
@@ -458,6 +461,20 @@ class CrawlJobHandle:
 
 # -- helpers ------------------------------------------------------------------
 
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _check_config(api_key: str, base_url: str) -> None:
+    if not api_key:
+        raise ValueError("api_key is required")
+    parts = urlsplit(base_url)
+    if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+        warnings.warn(
+            f"base_url {base_url} uses plain http; your API key will be sent unencrypted. Use https.",
+            stacklevel=3,
+        )
+
+
 def _decode_json_body(response: httpx.Response) -> Any:
     """Decode a successful response body as JSON, tolerating empty bodies.
 
@@ -479,31 +496,35 @@ def _decode_json_body(response: httpx.Response) -> Any:
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    if response.status_code < 400:
+    if response.is_success:
         return
-    # Parse the body once. A well-formed error is a JSON object with an
-    # "error" key, but the server (or an upstream proxy) may return a JSON
-    # array, string, number, or non-JSON text on failure -- none of those
-    # have .get(), so fall back to the raw text instead of masking the
-    # real status with an AttributeError.
     try:
         parsed = response.json()
     except (ValueError, TypeError):
         parsed = None
     if isinstance(parsed, dict):
         detail = parsed.get("error", response.text)
+        body_id = parsed.get("request_id")
     else:
         detail = response.text
+        body_id = None
+    request_id = response.headers.get("x-request-id") or (body_id if isinstance(body_id, str) else None) or None
 
     if response.status_code == 401:
-        raise AuthenticationError(str(detail))
+        raise AuthenticationError(str(detail), request_id=request_id)
+    if response.status_code == 402:
+        raise CreditLimitError(str(detail), request_id=request_id)
     if response.status_code == 403:
-        raise ScopeError(str(detail))
+        raise ScopeError(str(detail), request_id=request_id)
     if response.status_code == 404:
-        raise NotFoundError(str(detail))
+        raise NotFoundError(str(detail), request_id=request_id)
     if response.status_code == 429:
-        raise RateLimitError(str(detail))
-    raise WebclawError(str(detail), status_code=response.status_code)
+        try:
+            retry_after: float | None = float(response.headers["retry-after"])
+        except (KeyError, ValueError):
+            retry_after = None
+        raise RateLimitError(str(detail), request_id=request_id, retry_after=retry_after)
+    raise WebclawError(str(detail), status_code=response.status_code, request_id=request_id)
 
 
 # Backoff ceiling for poll loops: the per-request delay grows from
@@ -546,11 +567,11 @@ def _poll_outcome(result: Any, status: str, parser, label: str) -> Any:
         return parser(result)
     if status in ep.FAILURE_STATES:
         error = result.get("error", f"{label} failed") if isinstance(result, dict) else f"{label} failed"
-        raise WebclawError(error or f"{label} failed", status_code=None)
+        exc = WebclawError(error or f"{label} failed", status_code=None)
+        if isinstance(result, CrawlStatus):
+            exc.crawl_status = result
+        raise exc
     if status not in ep.IN_PROGRESS_STATES:
-        # Unknown status: treat as terminal so we fail fast instead of
-        # looping until the wall-clock timeout on a status the server
-        # added that this SDK version does not understand.
         raise WebclawError(f"{label} returned unknown status {status!r}", status_code=None)
     return _KEEP_POLLING
 

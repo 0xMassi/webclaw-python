@@ -39,6 +39,13 @@ class YouTubeData:
 
 
 @dataclass
+class ActionResult:
+    action: str
+    success: bool
+    error: str | None = None
+
+
+@dataclass
 class ScrapeResponse:
     url: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -51,14 +58,15 @@ class ScrapeResponse:
     warning: str | None = None
     # YouTube-only — set when the URL is a YouTube watch/shorts/youtu.be.
     youtube: YouTubeData | None = None
-    # Auto-caption transcript text (newline-joined).
+    # Auto-caption transcript text (newline-joined). Only present when the
+    # video transcript path succeeded and the video has captions.
     transcript: str | None = None
     links: list[dict[str, Any]] | None = None
     raw_html: str | None = None
     attributes: list[dict[str, Any]] | None = None
     query_answer: str | None = None
     screenshot: str | None = None
-    actions_performed: int | None = None
+    actions_performed: list[ActionResult] | None = None
     mobile: bool | None = None
     structured_data: Any | None = None
     engine: dict[str, Any] | None = None
@@ -121,7 +129,7 @@ class BatchResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
     # Present only when a YouTube URL is batched and the server returns the
-    # yt-dlp short-circuit shape; None for ordinary pages.
+    # video transcript shape; None for ordinary pages.
     youtube: YouTubeData | None = None
     transcript: str | None = None
 

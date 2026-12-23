@@ -15,6 +15,7 @@ from .client import (
     _MAX_TRANSIENT_POLL_FAILURES,
     _POLL_BACKOFF_FACTOR,
     _POLL_MAX_INTERVAL,
+    _check_config,
     _classify_status,
     _decode_json_body,
     _is_transient_poll_error,
@@ -42,6 +43,7 @@ class AsyncWebclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
+        _check_config(api_key, base_url)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = httpx.AsyncClient(
@@ -199,7 +201,7 @@ class AsyncWebclaw:
         """
         if topic is not None:
             warnings.warn(
-                "The 'topic' search parameter is deprecated and ignored by the hosted API; "
+                "The 'topic' search parameter is deprecated and is no longer sent to the API; "
                 "use query and the search filters instead.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -207,7 +209,6 @@ class AsyncWebclaw:
         body = ep.build_search_body(
             query,
             num_results=num_results,
-            topic=topic,
             scrape=scrape,
             formats=formats,
             country=country,
@@ -250,7 +251,7 @@ class AsyncWebclaw:
                 stacklevel=2,
             )
         body = ep.build_research_body(query, deep=deep, max_sources=max_sources, max_iterations=max_iterations, topic=topic)
-        job_id = (await self._request("POST", "/v1/research", json=body))["id"]
+        job_id = ep._require(await self._request("POST", "/v1/research", json=body), "id", context="research start")
         return await _async_poll_until_done(
             fetcher=lambda: self._request("GET", f"/v1/research/{ep.path_segment(job_id)}"),
             parser=ep.parse_research,

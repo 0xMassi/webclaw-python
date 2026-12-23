@@ -4,6 +4,7 @@ from .async_client import AsyncCrawlJobHandle, AsyncWebclaw
 from .client import CrawlJobHandle, Webclaw
 from .errors import (
     AuthenticationError,
+    CreditLimitError,
     NotFoundError,
     RateLimitError,
     ScopeError,
@@ -24,6 +25,7 @@ from .types import (
     ExtractResponse,
     MapResponse,
     ResearchStatusResponse,
+    ActionResult,
     ScrapeResponse,
     SearchAppliedFilters,
     SearchFreshness,
@@ -62,6 +64,7 @@ __all__ = [
     "ExtractResponse",
     "MapResponse",
     "ResearchStatusResponse",
+    "ActionResult",
     "ScrapeResponse",
     "SearchAppliedFilters",
     "SearchFreshness",
@@ -82,6 +85,7 @@ __all__ = [
     "WebclawError",
     "AuthenticationError",
     "ScopeError",
+    "CreditLimitError",
     "RateLimitError",
     "NotFoundError",
     "TimeoutError",
