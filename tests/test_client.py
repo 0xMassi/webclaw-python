@@ -5,6 +5,7 @@ import pytest
 import respx
 
 from webclaw import (
+    AsyncWebclaw,
     AuthenticationError,
     NotFoundError,
     RateLimitError,
@@ -29,6 +30,13 @@ def client():
     c = Webclaw("test-key", base_url=BASE)
     yield c
     c.close()
+
+
+@pytest.mark.parametrize("cls", [Webclaw, AsyncWebclaw])
+@pytest.mark.parametrize("key", ["", None])
+def test_missing_api_key_is_refused(cls, key):
+    with pytest.raises(ValueError, match="api_key"):
+        cls(key)
 
 
 # -- scrape -------------------------------------------------------------------
@@ -447,8 +455,65 @@ def test_rate_limit_error(client: Webclaw):
     respx.post(f"{BASE}/v1/scrape").mock(
         return_value=httpx.Response(429, json={"error": "Too many requests"})
     )
-    with pytest.raises(RateLimitError, match="Too many requests"):
+    with pytest.raises(RateLimitError, match="Too many requests") as exc_info:
         client.scrape("https://example.com")
+    assert exc_info.value.retry_after is None
+
+
+@respx.mock
+def test_rate_limit_error_carries_retry_after(client: Webclaw):
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(429, json={"error": "slow"}, headers={"retry-after": "7"})
+    )
+    with pytest.raises(RateLimitError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.retry_after == 7.0
+
+
+@respx.mock
+def test_credit_limit_error_402(client: Webclaw):
+    from webclaw import CreditLimitError
+
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(402, json={"error": "Out of credits"})
+    )
+    with pytest.raises(CreditLimitError, match="Out of credits") as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.status_code == 402
+    assert isinstance(exc_info.value, WebclawError)
+
+
+@respx.mock
+def test_redirect_is_an_error_not_a_result(client: Webclaw):
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(302, headers={"location": "https://elsewhere.example/"})
+    )
+    with pytest.raises(WebclawError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.status_code == 302
+
+
+@respx.mock
+def test_research_start_without_id_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={}))
+    with pytest.raises(WebclawError, match="Malformed research"):
+        client.research("q")
+
+
+@respx.mock
+def test_non_object_body_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/crawl").mock(return_value=httpx.Response(200, json=5))
+    with pytest.raises(WebclawError, match="Malformed crawl job"):
+        client.crawl("https://example.com")
+
+
+@respx.mock
+def test_batch_result_without_url_is_a_clear_error(client: Webclaw):
+    respx.post(f"{BASE}/v1/batch").mock(
+        return_value=httpx.Response(200, json={"results": [{"markdown": "# A"}]})
+    )
+    with pytest.raises(WebclawError, match="Malformed batch result"):
+        client.batch(["https://a.com"])
 
 
 @respx.mock
@@ -584,6 +649,32 @@ def test_wait_for_crawl_interrupted_fails_fast(client: Webclaw):
     )
     with pytest.raises(WebclawError, match="failed"):
         client.wait_for_crawl("intr", interval=0.01, timeout=5.0)
+
+
+@respx.mock
+def test_failed_crawl_keeps_pages_on_the_error(client: Webclaw):
+    respx.get(f"{BASE}/v1/crawl/part").mock(
+        return_value=httpx.Response(200, json={
+            "id": "part", "status": "failed",
+            "pages": [{"url": "https://a.com", "markdown": "# A"}],
+            "total": 3, "completed": 1, "errors": 2,
+        })
+    )
+    with pytest.raises(WebclawError) as info:
+        client.wait_for_crawl("part", interval=0.01, timeout=5.0)
+    assert info.value.crawl_status.status == "failed"
+    assert info.value.crawl_status.pages[0].markdown == "# A"
+
+
+@respx.mock
+def test_failed_research_has_no_crawl_status(client: Webclaw):
+    respx.post(f"{BASE}/v1/research").mock(return_value=httpx.Response(200, json={"id": "r-2"}))
+    respx.get(f"{BASE}/v1/research/r-2").mock(
+        return_value=httpx.Response(200, json={"id": "r-2", "status": "failed", "error": "llm down"})
+    )
+    with pytest.raises(WebclawError) as info:
+        client.research("q")
+    assert info.value.crawl_status is None
 
 
 @respx.mock
@@ -727,7 +818,7 @@ def test_search_published_bounds(client: Webclaw):
 
 
 @respx.mock
-def test_search_deprecated_topic_is_warned_and_forwarded(client: Webclaw):
+def test_search_deprecated_topic_is_warned_and_not_sent(client: Webclaw):
     route = respx.post(f"{BASE}/v1/search").mock(
         return_value=httpx.Response(200, json={"results": []})
     )
@@ -735,7 +826,7 @@ def test_search_deprecated_topic_is_warned_and_forwarded(client: Webclaw):
         client.search("q", topic="news")
     import json
     payload = json.loads(route.calls.last.request.read())
-    assert payload["topic"] == "news"
+    assert payload == {"query": "q"}
 
 
 @respx.mock
@@ -1129,3 +1220,114 @@ def test_watch_detail_and_research_provenance_are_not_discarded(client):
     report = parse_research({"id": "r1", "status": "completed", "sources_count": 1, "findings_count": 1, "total_pages_analyzed": 1, "created_at": "today", "findings": [{"fact": "Example", "evidence": evidence}]})
     assert report.findings[0]["evidence"] == evidence
     assert (report.sources_count, report.findings_count, report.total_pages_analyzed, report.created_at) == (1, 1, 1, "today")
+
+
+def test_unified_scrape_formats_batch_urls_and_retired_verticals():
+    import json
+
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured.append((request.url.path, body))
+        if "urls" in body:
+            return httpx.Response(200, json={"results": [{"url": "https://example.com", "markdown": "hi"}]})
+        return httpx.Response(
+            200,
+            json={
+                "url": "https://example.com",
+                "metadata": {"title": "Example"},
+                "markdown": "# Example",
+                "summary": "Short summary.",
+                "brand": {"name": "Example"},
+                "endpoints": {"endpoint_count": 1, "bundles_scanned": 0, "endpoints": [], "hosts": []},
+            },
+        )
+
+    from webclaw import AsyncWebclaw
+
+    client = Webclaw("wc_test")
+    assert not hasattr(client, "list_extractors")
+    assert not hasattr(client, "scrape_vertical")
+    assert not hasattr(AsyncWebclaw, "list_extractors")
+    assert not hasattr(AsyncWebclaw, "scrape_vertical")
+    client._client = httpx.Client(base_url="https://api.webclaw.io", transport=httpx.MockTransport(handler))
+
+    enriched = client.scrape(
+        "https://example.com",
+        formats=["markdown", "brand", "summary", "endpoints"],
+        max_sentences=2,
+        include_third_party=True,
+    )
+    assert enriched.summary == "Short summary."
+    assert enriched.brand == {"name": "Example"}
+    assert enriched.endpoints is not None and enriched.endpoints.endpoint_count == 1
+    assert captured[0] == (
+        "/v1/scrape",
+        {
+            "url": "https://example.com",
+            "formats": ["markdown", "brand", "summary", "endpoints"],
+            "max_sentences": 2,
+            "include_third_party": True,
+        },
+    )
+
+    multi = client.scrape(urls=["https://example.com"], formats=["markdown"], concurrency=3)
+    assert multi.results is not None and len(multi.results) == 1
+    assert multi.results[0].url == "https://example.com"
+    assert captured[1] == (
+        "/v1/scrape",
+        {"urls": ["https://example.com"], "formats": ["markdown"], "concurrency": 3},
+    )
+
+
+@respx.mock
+def test_error_request_id_from_header(client):
+    from webclaw import WebclawError
+
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(
+            500, json={"error": "boom", "request_id": "body-id"}, headers={"x-request-id": "hdr-id"}
+        )
+    )
+    with pytest.raises(WebclawError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.request_id == "hdr-id"
+    assert exc_info.value.status_code == 500
+    assert str(exc_info.value) == "boom (request id: hdr-id)"
+
+
+@respx.mock
+def test_error_request_id_from_body(client):
+    from webclaw import NotFoundError
+
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(404, json={"error": "gone", "request_id": "body-id"})
+    )
+    with pytest.raises(NotFoundError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.request_id == "body-id"
+    assert str(exc_info.value) == "gone (request id: body-id)"
+
+
+@respx.mock
+def test_rate_limit_error_carries_request_id(client):
+    from webclaw import RateLimitError
+
+    respx.post(f"{BASE}/v1/scrape").mock(
+        return_value=httpx.Response(429, json={"error": "slow"}, headers={"x-request-id": "rl-id"})
+    )
+    with pytest.raises(RateLimitError) as exc_info:
+        client.scrape("https://example.com")
+    assert exc_info.value.request_id == "rl-id"
+
+
+@respx.mock
+def test_error_request_id_absent(client):
+    from webclaw import WebclawError
+
+    respx.post(f"{BASE}/v1/scrape").mock(return_value=httpx.Response(400, json={"error": "bad url"}))
+    with pytest.raises(WebclawError) as exc_info:
+        client.scrape("x")
+    assert exc_info.value.request_id is None
+    assert str(exc_info.value) == "bad url"

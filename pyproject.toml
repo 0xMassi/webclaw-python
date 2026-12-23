@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "webclaw"
-version = "0.7.0"
+version = "0.8.0"
 description = "Python SDK for the Webclaw web extraction API"
 readme = "README.md"
 license = "MIT"
@@ -32,6 +32,9 @@ Issues = "https://github.com/0xMassi/webclaw-python/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21", "respx>=0.21"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/webclaw", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

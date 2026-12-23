@@ -5,13 +5,14 @@ from __future__ import annotations
 import time
 import warnings
 from typing import Any, Sequence
-from urllib.parse import quote
 
 import httpx
 
 from . import _endpoints as ep
 from .webhooks import validate_base_url
-from .errors import AuthenticationError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError
+from .errors import (
+    AuthenticationError, CreditLimitError, NotFoundError, RateLimitError, ScopeError, TimeoutError, WebclawError,
+)
 from .types import (
     BatchResponse, BrandResponse, CrawlStatus, EndpointsResponse,
     ExtractResponse, MapResponse,
@@ -32,6 +33,8 @@ class Webclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
+        if not api_key:
+            raise ValueError("api_key is required")
         self.api_key = api_key
         self.base_url = validate_base_url(base_url)
         self._client = httpx.Client(
@@ -67,8 +70,9 @@ class Webclaw:
 
     def scrape(
         self,
-        url: str,
+        url: str | None = None,
         *,
+        urls: Sequence[str] | None = None,
         formats: Sequence[str] | None = None,
         include_selectors: list[str] | None = None,
         exclude_selectors: list[str] | None = None,
@@ -81,14 +85,25 @@ class Webclaw:
         actions: list[dict[str, Any]] | None = None,
         query: str | None = None,
         attribute_selectors: list[dict[str, str]] | None = None,
+        max_sentences: int | None = None,
+        include_third_party: bool = False,
+        max_bundles: int | None = None,
+        previous: dict[str, Any] | None = None,
+        concurrency: int | None = None,
+        stream: bool = False,
+        expand_replies: bool = False,
+        antibot: bool | None = None,
     ) -> ScrapeResponse:
-        """Scrape a URL and extract content."""
+        """Scrape a URL (or multiple URLs via ``urls``) and extract content."""
         body = ep.build_scrape_body(
-            url, formats=formats, include_selectors=include_selectors,
+            url, urls=urls, formats=formats, include_selectors=include_selectors,
             exclude_selectors=exclude_selectors, only_main_content=only_main_content,
             no_cache=no_cache, extract=extract, max_cache_age=max_cache_age,
             mobile=mobile, screenshot=screenshot, actions=actions,
             query=query, attribute_selectors=attribute_selectors,
+            max_sentences=max_sentences, include_third_party=include_third_party,
+            max_bundles=max_bundles, previous=previous, concurrency=concurrency,
+            stream=stream, expand_replies=expand_replies, antibot=antibot,
         )
         return ep.parse_scrape(self._request("POST", "/v1/scrape", json=body))
 
@@ -184,12 +199,12 @@ class Webclaw:
         ``published_before`` bound guide provider discovery; they do not
         verify result publication dates.
 
-        ``topic`` is deprecated and ignored by the hosted API. It remains in
-        the wire payload for compatibility with older self-hosted servers.
+        ``topic`` is deprecated: it is accepted with a ``DeprecationWarning``
+        but not sent, because the API rejects unknown fields.
         """
         if topic is not None:
             warnings.warn(
-                "The 'topic' search parameter is deprecated and ignored by the hosted API; "
+                "The 'topic' search parameter is deprecated and is no longer sent to the API; "
                 "use query and the search filters instead.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -197,7 +212,6 @@ class Webclaw:
         body = ep.build_search_body(
             query,
             num_results=num_results,
-            topic=topic,
             scrape=scrape,
             formats=formats,
             country=country,
@@ -215,38 +229,6 @@ class Webclaw:
             max_cache_age=max_cache_age,
         )
         return self._request("POST", "/v1/search", json=body)
-
-    def list_extractors(self) -> dict:
-        """List all vertical extractors available on the server.
-
-        Returns the catalog as ``{"extractors": [{name, label, description, url_patterns}, ...]}``.
-        Use the ``name`` values with :meth:`scrape_vertical` to run a specific parser.
-        """
-        return self._request("GET", "/v1/extractors")
-
-    def scrape_vertical(self, name: str, url: str) -> dict:
-        """Run a vertical extractor by name and return typed JSON.
-
-        Verticals return site-specific structured fields (title, price,
-        rating, author, etc.) rather than generic markdown. Call
-        :meth:`list_extractors` to see the full catalog of 28 extractors.
-
-        :param name: Vertical extractor name, e.g. ``"reddit"``,
-            ``"github_repo"``, ``"trustpilot_reviews"``, ``"youtube_video"``,
-            ``"shopify_product"``.
-        :param url: URL to extract. Must match the URL patterns the
-            extractor claims; the server returns 400 on mismatch.
-        :returns: ``{"vertical": str, "url": str, "data": dict}``. The
-            ``data`` shape is extractor-specific; the caller should know
-            which vertical they invoked and cast accordingly.
-        """
-        if not name:
-            raise ValueError("name is required")
-        if not url:
-            raise ValueError("url is required")
-        # URL-encode the vertical name to be safe against typo'd input,
-        # even though legitimate names are always [a-z_].
-        return self._request("POST", f"/v1/scrape/{quote(name, safe='')}", json={"url": url})
 
     def diff(self, url: str, **kwargs: Any) -> dict:
         """Compare with this caller's cached extraction, or a complete ``previous`` extraction."""
@@ -272,7 +254,7 @@ class Webclaw:
                 stacklevel=2,
             )
         body = ep.build_research_body(query, deep=deep, max_sources=max_sources, max_iterations=max_iterations, topic=topic)
-        job_id = self._request("POST", "/v1/research", json=body)["id"]
+        job_id = ep._require(self._request("POST", "/v1/research", json=body), "id", context="research start")
         return _poll_until_done(
             fetcher=lambda: self._request("GET", f"/v1/research/{ep.path_segment(job_id)}"),
             parser=ep.parse_research,
@@ -501,31 +483,35 @@ def _decode_json_body(response: httpx.Response) -> Any:
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    if response.status_code < 400:
+    if response.is_success:
         return
-    # Parse the body once. A well-formed error is a JSON object with an
-    # "error" key, but the server (or an upstream proxy) may return a JSON
-    # array, string, number, or non-JSON text on failure -- none of those
-    # have .get(), so fall back to the raw text instead of masking the
-    # real status with an AttributeError.
     try:
         parsed = response.json()
     except (ValueError, TypeError):
         parsed = None
     if isinstance(parsed, dict):
         detail = parsed.get("error", response.text)
+        body_id = parsed.get("request_id")
     else:
         detail = response.text
+        body_id = None
+    request_id = response.headers.get("x-request-id") or (body_id if isinstance(body_id, str) else None) or None
 
     if response.status_code == 401:
-        raise AuthenticationError(str(detail))
+        raise AuthenticationError(str(detail), request_id=request_id)
+    if response.status_code == 402:
+        raise CreditLimitError(str(detail), request_id=request_id)
     if response.status_code == 403:
-        raise ScopeError(str(detail))
+        raise ScopeError(str(detail), request_id=request_id)
     if response.status_code == 404:
-        raise NotFoundError(str(detail))
+        raise NotFoundError(str(detail), request_id=request_id)
     if response.status_code == 429:
-        raise RateLimitError(str(detail))
-    raise WebclawError(str(detail), status_code=response.status_code)
+        try:
+            retry_after: float | None = float(response.headers["retry-after"])
+        except (KeyError, ValueError):
+            retry_after = None
+        raise RateLimitError(str(detail), request_id=request_id, retry_after=retry_after)
+    raise WebclawError(str(detail), status_code=response.status_code, request_id=request_id)
 
 
 # Backoff ceiling for poll loops: the per-request delay grows from
@@ -568,11 +554,11 @@ def _poll_outcome(result: Any, status: str, parser, label: str) -> Any:
         return parser(result)
     if status in ep.FAILURE_STATES:
         error = result.get("error", f"{label} failed") if isinstance(result, dict) else f"{label} failed"
-        raise WebclawError(error or f"{label} failed", status_code=None)
+        exc = WebclawError(error or f"{label} failed", status_code=None)
+        if isinstance(result, CrawlStatus):
+            exc.crawl_status = result
+        raise exc
     if status not in ep.IN_PROGRESS_STATES:
-        # Unknown status: treat as terminal so we fail fast instead of
-        # looping until the wall-clock timeout on a status the server
-        # added that this SDK version does not understand.
         raise WebclawError(f"{label} returned unknown status {status!r}", status_code=None)
     return _KEEP_POLLING
 

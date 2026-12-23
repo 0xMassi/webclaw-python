@@ -5,6 +5,7 @@ from .client import CrawlJobHandle, Webclaw
 from .webhooks import verify_webhook_signature
 from .errors import (
     AuthenticationError,
+    CreditLimitError,
     NotFoundError,
     RateLimitError,
     ScopeError,
@@ -86,6 +87,7 @@ __all__ = [
     "WebclawError",
     "AuthenticationError",
     "ScopeError",
+    "CreditLimitError",
     "RateLimitError",
     "NotFoundError",
     "TimeoutError",
