@@ -2,6 +2,7 @@
 
 from .async_client import AsyncCrawlJobHandle, AsyncWebclaw
 from .client import CrawlJobHandle, Webclaw
+from .webhooks import verify_webhook_signature
 from .errors import (
     AuthenticationError,
     CreditLimitError,
@@ -50,6 +51,7 @@ __all__ = [
     "AsyncWebclaw",
     "CrawlJobHandle",
     "AsyncCrawlJobHandle",
+    "verify_webhook_signature",
     # types
     "BatchResponse",
     "BatchResult",

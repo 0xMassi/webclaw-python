@@ -6,17 +6,16 @@ import asyncio
 import time
 import warnings
 from typing import Any, Sequence
-from urllib.parse import quote
 
 import httpx
 
 from . import _endpoints as ep
+from .webhooks import validate_base_url
 from .client import (
     _KEEP_POLLING,
     _MAX_TRANSIENT_POLL_FAILURES,
     _POLL_BACKOFF_FACTOR,
     _POLL_MAX_INTERVAL,
-    _check_config,
     _classify_status,
     _decode_json_body,
     _is_transient_poll_error,
@@ -44,9 +43,10 @@ class AsyncWebclaw:
         base_url: str = ep.DEFAULT_BASE_URL,
         timeout: float = ep.DEFAULT_TIMEOUT,
     ) -> None:
-        _check_config(api_key, base_url)
+        if not api_key:
+            raise ValueError("api_key is required")
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = validate_base_url(base_url)
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -80,8 +80,9 @@ class AsyncWebclaw:
 
     async def scrape(
         self,
-        url: str,
+        url: str | None = None,
         *,
+        urls: Sequence[str] | None = None,
         formats: Sequence[str] | None = None,
         include_selectors: list[str] | None = None,
         exclude_selectors: list[str] | None = None,
@@ -94,14 +95,25 @@ class AsyncWebclaw:
         actions: list[dict[str, Any]] | None = None,
         query: str | None = None,
         attribute_selectors: list[dict[str, str]] | None = None,
+        max_sentences: int | None = None,
+        include_third_party: bool = False,
+        max_bundles: int | None = None,
+        previous: dict[str, Any] | None = None,
+        concurrency: int | None = None,
+        stream: bool = False,
+        expand_replies: bool = False,
+        antibot: bool | None = None,
     ) -> ScrapeResponse:
-        """Scrape a URL and extract content."""
+        """Scrape a URL (or multiple URLs via ``urls``) and extract content."""
         body = ep.build_scrape_body(
-            url, formats=formats, include_selectors=include_selectors,
+            url, urls=urls, formats=formats, include_selectors=include_selectors,
             exclude_selectors=exclude_selectors, only_main_content=only_main_content,
             no_cache=no_cache, extract=extract, max_cache_age=max_cache_age,
             mobile=mobile, screenshot=screenshot, actions=actions,
             query=query, attribute_selectors=attribute_selectors,
+            max_sentences=max_sentences, include_third_party=include_third_party,
+            max_bundles=max_bundles, previous=previous, concurrency=concurrency,
+            stream=stream, expand_replies=expand_replies, antibot=antibot,
         )
         return ep.parse_scrape(await self._request("POST", "/v1/scrape", json=body))
 
@@ -215,27 +227,6 @@ class AsyncWebclaw:
             max_cache_age=max_cache_age,
         )
         return await self._request("POST", "/v1/search", json=body)
-
-    async def list_extractors(self) -> dict:
-        """Async mirror of :meth:`Webclaw.list_extractors`.
-
-        Returns the vertical extractor catalog as
-        ``{"extractors": [{name, label, description, url_patterns}, ...]}``.
-        """
-        return await self._request("GET", "/v1/extractors")
-
-    async def scrape_vertical(self, name: str, url: str) -> dict:
-        """Async mirror of :meth:`Webclaw.scrape_vertical`.
-
-        Runs a specific vertical extractor by name on the given URL.
-        Returns ``{"vertical": str, "url": str, "data": dict}`` where
-        ``data`` is extractor-specific typed JSON.
-        """
-        if not name:
-            raise ValueError("name is required")
-        if not url:
-            raise ValueError("url is required")
-        return await self._request("POST", f"/v1/scrape/{quote(name, safe='')}", json={"url": url})
 
     async def diff(self, url: str, **kwargs: Any) -> dict:
         """Compare with this caller's cached extraction, or a complete ``previous`` extraction."""
