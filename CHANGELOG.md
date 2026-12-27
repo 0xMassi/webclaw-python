@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-28
 
+The first stable release, made for Webclaw 1.0.
+
+- **Breaking:** `list_extractors()` and `scrape_vertical()` are removed, because the API no longer has site extractors. Scrape the page with `scrape()`, or ask for the fields you want with `extract()`.
+- `scrape()` takes the formats `brand`, `summary`, `endpoints` and `diff` next to the existing ones, and a list of pages in `urls`.
+- New `verify_webhook_signature()` checks that a webhook really came from Webclaw.
 - `search()` no longer sends the deprecated `topic` field. The API rejects unknown fields with a 400, so a call that passed `topic` failed. The parameter is still accepted and emits a `DeprecationWarning`.
 - A crawl wait that ends `failed` or `interrupted` still raises `WebclawError`, but the error now carries the final `CrawlStatus` on `crawl_status`, so the pages already crawled are no longer discarded. `crawl_status` is `None` on every other error.
 - New `CreditLimitError` (a `WebclawError`) for HTTP 402, matching the JS SDK. `RateLimitError` now has `retry_after` (seconds from the `Retry-After` header, or `None`).
