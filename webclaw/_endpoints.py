@@ -24,6 +24,7 @@ from .types import (
     EndpointsResponse,
     ExtractResponse,
     MapResponse,
+    ResearchJob,
     ResearchStatusResponse,
     ScrapeResponse,
     SearchFreshness,
@@ -287,11 +288,9 @@ def build_research_body(
     max_sources: int | None = None,
     max_iterations: int | None = None,
     topic: str | None = None,
+    webhook_url: str | None = None,
+    webhook_secret: str | None = None,
 ) -> dict[str, Any]:
-    # `deep` is deprecated: the server runs every research job in deep mode
-    # and ignores the field. Only forward it when a caller explicitly opts
-    # in (truthy) so default requests stop carrying a dead field, while an
-    # older self-hosted server that still honors it keeps working.
     body: dict[str, Any] = {"query": query}
     if deep:
         body["deep"] = True
@@ -301,6 +300,10 @@ def build_research_body(
         body["max_iterations"] = max_iterations
     if topic is not None:
         body["topic"] = topic
+    if webhook_url is not None:
+        body["webhook_url"] = webhook_url
+    if webhook_secret is not None:
+        body["webhook_secret"] = webhook_secret
     return body
 
 
@@ -567,6 +570,14 @@ def parse_brand(data: dict[str, Any]) -> BrandResponse:
     return BrandResponse(data=data)
 
 
+def parse_research_job(data: dict[str, Any]) -> ResearchJob:
+    return ResearchJob(
+        id=_require(data, "id", context="research start"),
+        status=data.get("status", ""),
+        webhook_secret=data.get("webhook_secret"),
+    )
+
+
 def parse_research(data: dict[str, Any]) -> ResearchStatusResponse:
     return ResearchStatusResponse(
         id=data.get("id", ""),
@@ -582,7 +593,8 @@ def parse_research(data: dict[str, Any]) -> ResearchStatusResponse:
         total_pages_analyzed=data.get("total_pages_analyzed"),
         created_at=data.get("created_at"),
         error=data.get("error"),
-
+        webhook_url=data.get("webhook_url"),
+        webhook_status=data.get("webhook_status"),
     )
 
 

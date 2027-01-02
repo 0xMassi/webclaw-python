@@ -1,5 +1,6 @@
 """Tests for the synchronous Webclaw client."""
 
+import json
 import httpx
 import pytest
 import respx
@@ -623,6 +624,18 @@ def test_transport_error_mapped_to_sdk_error(client: Webclaw):
 
 
 # -- Fix 2: poll backoff + terminal/unknown fail-fast -------------------------
+
+
+@respx.mock
+def test_start_research_sends_the_webhook_and_does_not_poll(client: Webclaw):
+    start = respx.post(f"{BASE}/v1/research").mock(
+        return_value=httpx.Response(200, json={"id": "r-9", "status": "processing", "webhook_secret": "whsec_x"})
+    )
+    job = client.start_research("q", max_sources=3, webhook_url="https://hooks.example.com/r")
+    assert (job.id, job.webhook_secret) == ("r-9", "whsec_x")
+    assert json.loads(start.calls.last.request.content) == {
+        "query": "q", "max_sources": 3, "webhook_url": "https://hooks.example.com/r",
+    }
 
 
 @respx.mock
