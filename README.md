@@ -282,6 +282,31 @@ status = client.get_research_status("job-id-here")
 print(status.status)  # "running" | "completed" | "failed"
 ```
 
+To get the result on your own server instead of waiting, start the job with a webhook:
+
+```python
+job = client.start_research(
+    "How do modern web crawlers handle JavaScript rendering?",
+    webhook_url="https://your-server.com/webhooks/research",
+)
+save_secret(job.id, job.webhook_secret)  # returned once
+```
+
+Webclaw sends one POST when the job ends: `research.completed` with the report, or `research.failed` with the error. Check it before you trust it, with the raw request body:
+
+```python
+from webclaw import verify_webhook_signature
+
+ok = verify_webhook_signature(
+    secret=secret,
+    timestamp=request.headers["x-webclaw-timestamp"],
+    signature=request.headers["x-webclaw-signature"],
+    payload=request.body,
+)
+```
+
+The `x-webclaw-job-id` header names the job. In rare cases the same POST arrives twice, so use it to ignore a repeat.
+
 **Parameters:** `query` (str), `max_sources` (int, optional), `max_iterations` (int, optional), `topic` (str, optional), `deep` (bool, **deprecated** — every research job runs in deep mode; the flag is ignored and passing `deep=True` emits a `DeprecationWarning`).
 
 ### Crawl
