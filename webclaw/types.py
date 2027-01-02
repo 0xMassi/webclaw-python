@@ -199,12 +199,19 @@ class SearchResponse(TypedDict, total=False):
 
 
 # -- Research ----------------------------------------------------------------
-#
-# `research()` blocks and returns `ResearchStatusResponse`. The transient
-# start payload (`{id, status}`) is consumed internally as a dict, and
-# `sources` / `findings` are passed through as `list[dict]`, so the
-# previously-exported ResearchStartResponse / ResearchFinding /
-# ResearchSource wrappers were dead and have been removed.
+
+@dataclass
+class ResearchJob:
+    """A started research job.
+
+    ``webhook_secret`` is set only when the job has a webhook, and the API
+    returns it once.
+    """
+
+    id: str
+    status: str = ""
+    webhook_secret: str | None = None
+
 
 @dataclass
 class ResearchStatusResponse:
@@ -223,6 +230,8 @@ class ResearchStatusResponse:
     total_pages_analyzed: int | None = None
     created_at: str | None = None
     error: str | None = None
+    webhook_url: str | None = None
+    webhook_status: str | None = None
 
 
 # -- Watch -------------------------------------------------------------------

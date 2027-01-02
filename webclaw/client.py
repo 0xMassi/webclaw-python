@@ -16,7 +16,7 @@ from .errors import (
 from .types import (
     BatchResponse, BrandResponse, CrawlStatus, EndpointsResponse,
     ExtractResponse, MapResponse,
-    ResearchStatusResponse, ScrapeResponse, SearchFreshness, SearchResponse,
+    ResearchJob, ResearchStatusResponse, ScrapeResponse, SearchFreshness, SearchResponse,
     SummarizeResponse,
     WatchCheckResponse, WatchDetail, WatchEntry, WatchListResponse, XAudienceResponse,
     XMonitor, XMonitorListResponse,
@@ -233,6 +233,24 @@ class Webclaw:
     def diff(self, url: str, **kwargs: Any) -> dict:
         """Compare with this caller's cached extraction, or a complete ``previous`` extraction."""
         return self._request("POST", "/v1/diff", json={"url": url, **kwargs})
+
+    def start_research(
+        self, query: str, *,
+        max_sources: int | None = None, max_iterations: int | None = None, topic: str | None = None,
+        webhook_url: str | None = None, webhook_secret: str | None = None,
+    ) -> ResearchJob:
+        """Start a research job and return its id without waiting.
+
+        :param webhook_url: Public URL that gets one signed POST when the job
+            ends. Ports 80, 443, 8080 and 8443 are allowed.
+        :param webhook_secret: Secret that signs the POST. Left out, the API
+            creates one and returns it once, as ``webhook_secret``.
+        """
+        body = ep.build_research_body(
+            query, max_sources=max_sources, max_iterations=max_iterations, topic=topic,
+            webhook_url=webhook_url, webhook_secret=webhook_secret,
+        )
+        return ep.parse_research_job(self._request("POST", "/v1/research", json=body))
 
     def research(
         self, query: str, *, deep: bool = False,
